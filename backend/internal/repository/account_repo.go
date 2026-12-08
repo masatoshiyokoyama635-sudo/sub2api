@@ -109,12 +109,14 @@ func stripCodexFingerprintSeedFromExtraUpdate(extra map[string]any) map[string]a
 	_, seedExists := extra["codex_fingerprint_seed"]
 	_, admissionExists := extra[service.OpenAITwoFAAdmissionExtraKey]
 	_, degradationExists := extra[service.OAuthDegradationActionExtraKey]
-	if !seedExists && !admissionExists && !degradationExists {
+	_, costGuardExists := extra[service.UpstreamCostGuardExtraKey]
+	_, costGuardStateExists := extra[service.UpstreamCostGuardStateExtraKey]
+	if !seedExists && !admissionExists && !degradationExists && !costGuardExists && !costGuardStateExists {
 		return extra
 	}
 	stripped := make(map[string]any, len(extra)-1)
 	for key, value := range extra {
-		if key == "codex_fingerprint_seed" || key == service.OpenAITwoFAAdmissionExtraKey || key == service.OAuthDegradationActionExtraKey {
+		if key == "codex_fingerprint_seed" || key == service.OpenAITwoFAAdmissionExtraKey || key == service.OAuthDegradationActionExtraKey || key == service.UpstreamCostGuardExtraKey || key == service.UpstreamCostGuardStateExtraKey {
 			continue
 		}
 		stripped[key] = value
@@ -196,6 +198,8 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 	}
 	account.Extra = copyJSONMap(account.Extra)
 	delete(account.Extra, service.OAuthDegradationActionExtraKey)
+	delete(account.Extra, service.UpstreamCostGuardExtraKey)
+	delete(account.Extra, service.UpstreamCostGuardStateExtraKey)
 	if account.Platform == service.PlatformDeepseek {
 		delete(account.Extra, "deepseek_tools_supported")
 	}
@@ -983,7 +987,7 @@ func lockAndMergeAccountProbeExtra(
 	// Isolation is server-owned. A normal save must use the latest value read
 	// under this row lock, including absence after a legitimate restoration.
 	// Never revive, erase or replace it from a client/service snapshot.
-	for _, key := range []string{service.OAuthDegradationActionExtraKey, service.QualityModelIsolationKey} {
+	for _, key := range []string{service.OAuthDegradationActionExtraKey, service.QualityModelIsolationKey, service.UpstreamCostGuardExtraKey, service.UpstreamCostGuardStateExtraKey} {
 		delete(extra, key)
 		if state, exists := currentExtra[key]; exists {
 			if extra == nil {
@@ -1152,7 +1156,7 @@ func lockAndMergeAccountProbeExtra(
 	// Resolve omission against the locked row, including a concurrent deletion.
 	// Do this after platform portability so omitted account-wide costs stay fresh;
 	// probe penalties still follow the platform transition's discard contract.
-	for _, key := range []string{service.AccountCostMultiplierExtraKey, service.AccountCostAutoSyncExtraKey, service.TokenProcurementBasisKey, service.ImagePurchasePricesKey, service.AccountProbePenaltyExtraKey} {
+	for _, key := range []string{service.AccountCostMultiplierExtraKey, service.AccountCostAutoSyncExtraKey, service.ModelWhitelistAutoSyncExtraKey, service.TokenProcurementBasisKey, service.ImagePurchasePricesKey, service.AccountProbePenaltyExtraKey} {
 		if service.AccountPlatformChanging(ctx) && key == service.AccountProbePenaltyExtraKey {
 			continue
 		}
@@ -2405,13 +2409,16 @@ func (r *accountRepository) ClearError(ctx context.Context, id int64) error {
 	if scoped := r.accountTransactionScope(ctx); scoped != r {
 		return scoped.ClearError(ctx, id)
 	}
-	_, err := r.client.Account.Update().
-		Where(dbaccount.IDEQ(id)).
+	affected, err := r.client.Account.Update().
+		Where(dbaccount.IDEQ(id), dbaccount.StatusIn(service.StatusError, service.StatusActive)).
 		SetStatus(service.StatusActive).
 		SetErrorMessage("").
 		Save(ctx)
 	if err != nil {
 		return err
+	}
+	if affected == 0 {
+		return nil
 	}
 	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
 		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue clear error failed: account=%d err=%v", id, err)
@@ -2969,13 +2976,22 @@ func (r *accountRepository) ListModelAvailabilityCandidates(
 
 func (r *accountRepository) SetRateLimited(ctx context.Context, id int64, resetAt time.Time) error {
 	now := time.Now()
-	_, err := r.client.Account.Update().
-		Where(dbaccount.IDEQ(id)).
+	affected, err := r.client.Account.Update().
+		Where(
+			dbaccount.IDEQ(id),
+			dbaccount.Or(
+				dbaccount.RateLimitResetAtIsNil(),
+				dbaccount.RateLimitResetAtLT(resetAt),
+			),
+		).
 		SetRateLimitedAt(now).
 		SetRateLimitResetAt(resetAt).
 		Save(ctx)
 	if err != nil {
 		return err
+	}
+	if affected == 0 {
+		return nil
 	}
 	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
 		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue rate limit failed: account=%d err=%v", id, err)
@@ -3178,12 +3194,21 @@ func (r *accountRepository) SetModelRateLimit(ctx context.Context, id int64, sco
 }
 
 func (r *accountRepository) SetOverloaded(ctx context.Context, id int64, until time.Time) error {
-	_, err := r.client.Account.Update().
-		Where(dbaccount.IDEQ(id)).
+	affected, err := r.client.Account.Update().
+		Where(
+			dbaccount.IDEQ(id),
+			dbaccount.Or(
+				dbaccount.OverloadUntilIsNil(),
+				dbaccount.OverloadUntilLT(until),
+			),
+		).
 		SetOverloadUntil(until).
 		Save(ctx)
 	if err != nil {
 		return err
+	}
+	if affected == 0 {
+		return nil
 	}
 	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
 		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue overload failed: account=%d err=%v", id, err)
@@ -3284,6 +3309,29 @@ func (r *accountRepository) ClearTempUnschedulable(ctx context.Context, id int64
 	}
 	r.syncSchedulerAccountSnapshot(ctx, id)
 	return nil
+}
+
+// Clear only the cooldown observed by the successful refresh. The predicate is
+// rechecked after a concurrent writer's row lock, including equal-deadline reasons.
+func (r *accountRepository) ClearTempUnschedulableIfMatch(ctx context.Context, id int64, until time.Time, reason string) (bool, error) {
+	if scoped := r.accountTransactionScope(ctx); scoped != r {
+		return scoped.ClearTempUnschedulableIfMatch(ctx, id, until, reason)
+	}
+	result, err := r.sql.ExecContext(ctx, `WITH cleared AS (
+  UPDATE accounts SET temp_unschedulable_until=NULL,temp_unschedulable_reason=NULL,updated_at=NOW()
+  WHERE id=$1 AND deleted_at IS NULL AND temp_unschedulable_until=$2 AND COALESCE(temp_unschedulable_reason,'')=$3
+  RETURNING id
+ ) INSERT INTO scheduler_outbox(event_type,account_id,group_id,payload)
+ SELECT $4,id,NULL,NULL FROM cleared`, id, until, reason, service.SchedulerOutboxEventAccountChanged)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil || affected == 0 {
+		return false, err
+	}
+	r.syncSchedulerAccountSnapshot(ctx, id)
+	return true, nil
 }
 
 func (r *accountRepository) ClearRateLimit(ctx context.Context, id int64) error {

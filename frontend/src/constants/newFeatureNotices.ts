@@ -4,6 +4,10 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  oauthChannelScheduling: 'oauth-channel-pool-scheduling-20261207',
+  qqConnectLogin: 'qq-connect-login-initial-announcement',
+  modelWhitelistAutoSync: 'model-whitelist-auto-sync-20261206',
+  upstreamCostGuard: 'upstream-declared-rate-guard-20261206',
   customerThemes: 'customer-theme-presets-initial-announcement',
   connectHub: 'customer-connect-hub-20261206',
   customerBilling: 'customer-billing-20261206',
@@ -18,6 +22,7 @@ export const NEW_FEATURE_NOTICES = {
   errorRequestInsights: 'error-request-insights-20261202',
   aiOpsFoundation: 'ai-ops-foundation-emergency-20261202',
   oauthDailyProxyUsage: 'oauth-daily-proxy-usage-initial-announcement',
+  oauthProxyPoolManagement: 'oauth-proxy-pool-management-20261206',
   oauthInitialStaticProxy: 'oauth-initial-static-proxy-initial-announcement',
   oauthInitialRPM: 'oauth-initial-rpm-20261201',
   accountRPMDefault: 'account-rpm-default-200-20261201',
@@ -135,4 +140,5 @@ export const NEW_FEATURE_NOTICES = {
   resendEmailProvider: 'resend-transactional-email-provider-v1',
   ipRiskManagedWhitelist: 'ip-risk-managed-whitelist-v1',
   ipRiskAccessRecords: 'ip-risk-access-records-tab-v1',
+  nativeCNPlatforms: 'native-mimo-doubao-hunyuan-platforms-v1',
 } as const

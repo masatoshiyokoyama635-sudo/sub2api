@@ -293,7 +293,7 @@ func (a *Account) IsSchedulable() bool {
 	if a.IsGateway() || a.Platform == PlatformGateway {
 		return false
 	}
-	if !a.IsActive() || !a.Schedulable || a.PerformancePaused {
+	if !a.IsActive() || !a.Schedulable || a.PerformancePaused || HasUpstreamCostGuardHold(a.Extra) {
 		return false
 	}
 	now := time.Now()
@@ -3143,6 +3143,22 @@ func (a *Account) GetCacheTTLOverrideTarget() string {
 		}
 	}
 	return "5m"
+}
+
+// GetRequestCacheTTLOverrideTarget 返回请求体里应强制写入的 cache_control.ttl。
+//
+// 与 IsCacheTTLOverrideEnabled 不同，这里对 API Key 账号同样生效：该开关原本只
+// 用于 OAuth/SetupToken 账号的计费归集（上游按订阅计费，usage 里的 TTL 只是账面
+// 数字），而 API Key 账号是上游按真实 TTL 收钱的——先把请求里的 ttl 改成目标值，
+// 上游回报的 usage 自然就是改后的 TTL，计费无需再归集。
+func (a *Account) GetRequestCacheTTLOverrideTarget() (string, bool) {
+	if a == nil || a.Platform != PlatformAnthropic || a.Extra == nil {
+		return "", false
+	}
+	if enabled, ok := a.Extra["cache_ttl_override_enabled"].(bool); !ok || !enabled {
+		return "", false
+	}
+	return a.GetCacheTTLOverrideTarget(), true
 }
 
 // GetQuotaLimit 获取 API Key 账号的配额限制（美元）

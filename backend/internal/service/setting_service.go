@@ -141,7 +141,6 @@ type SettingService struct {
 	prioritySchedulingConfig           priorityConfigCache
 	requestCapture                     *requestcapture.Manager
 	astraRoutingMu                     sync.Mutex
-	astraRoutingOnSaved                func(config.AstraRoutingSettings)
 	astraRoutingCache                  *config.AstraRoutingSettings
 	astraRoutingExpires                time.Time
 	settingRepo                        SettingRepository
@@ -420,6 +419,14 @@ func (s *SettingService) LoadForwardedClientIPSettings(ctx context.Context) erro
 
 	s.cfg.SetForwardedClientIPSettings(enabled, headers)
 	return headersErr
+}
+
+var qqConnectSettingKeys = []string{
+	SettingKeyQQConnectEnabled,
+	SettingKeyQQConnectAppID,
+	SettingKeyQQConnectAppKey,
+	SettingKeyQQConnectRedirectURL,
+	SettingKeyQQConnectFrontendRedirectURL,
 }
 
 // GetAllSettings 获取所有系统设置

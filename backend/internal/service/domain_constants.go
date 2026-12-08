@@ -55,7 +55,11 @@ const (
 	PlatformCline       = domain.PlatformCline
 	PlatformMistral     = domain.PlatformMistral
 	PlatformQwen        = domain.PlatformQwen
-	PlatformComposite   = domain.PlatformComposite
+	PlatformMiMo        = domain.PlatformMiMo
+	PlatformDoubao      = domain.PlatformDoubao
+	PlatformHunyuan     = domain.PlatformHunyuan
+
+	PlatformComposite = domain.PlatformComposite
 	// PlatformKiro is retained for unsupported-platform threshold tests and legacy
 	// account rows. Scheduling-threshold evaluation never pauses kiro accounts.
 	PlatformKiro = "kiro"
@@ -220,6 +224,8 @@ const OIDCConnectSyntheticEmailDomain = "@oidc-connect.invalid"
 // WeChatConnectSyntheticEmailDomain 是 WeChat Connect 用户的合成邮箱后缀（RFC 保留域名）。
 const WeChatConnectSyntheticEmailDomain = "@wechat-connect.invalid"
 
+const QQConnectSyntheticEmailDomain = "@qq-connect.invalid"
+
 // DingTalkConnectSyntheticEmailDomain 是 DingTalk Connect 用户的合成邮箱后缀（RFC 保留域名）。
 const DingTalkConnectSyntheticEmailDomain = "@dingtalk-connect.invalid"
 
@@ -317,6 +323,12 @@ const (
 	SettingKeyLinuxDoConnectClientID     = "linuxdo_connect_client_id"
 	SettingKeyLinuxDoConnectClientSecret = "linuxdo_connect_client_secret"
 	SettingKeyLinuxDoConnectRedirectURL  = "linuxdo_connect_redirect_url"
+
+	SettingKeyQQConnectEnabled             = "qq_connect_enabled"
+	SettingKeyQQConnectAppID               = "qq_connect_app_id"
+	SettingKeyQQConnectAppKey              = "qq_connect_app_key"
+	SettingKeyQQConnectRedirectURL         = "qq_connect_redirect_url"
+	SettingKeyQQConnectFrontendRedirectURL = "qq_connect_frontend_redirect_url"
 
 	// DingTalk Connect OAuth 登录设置
 	SettingKeyDingTalkConnectEnabled                 = "dingtalk_connect_enabled"
