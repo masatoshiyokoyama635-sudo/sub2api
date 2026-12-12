@@ -274,6 +274,7 @@ export default {
         minimax: 'MiniMax',
         opencode_go: 'OpenCode',
         typesafe: 'TypeSafe / Jev',
+        ollama_cloud: 'Ollama Cloud',
       },
       cnProviders: {
         accountMode: {
@@ -453,6 +454,16 @@ export default {
       usageWindowsHint: '"5h / 7d" are the upstream account\'s official rolling usage windows (e.g. OpenAI ChatGPT, Claude). They are imposed by the upstream provider on the account itself — not configured by sub2api, and unrelated to the models you map. Usage resets automatically once each window rolls over, and the limit cannot be lifted from within sub2api.',
       ollamaCloud: {
         title: 'Ollama Cloud usage',
+        accountMode: {
+          title: 'Account mode',
+          legacy: 'Legacy (rolling window)',
+          legacyDesc: 'Metered and monitored via the official 5h / 7d rolling windows',
+          credits: 'Credits (monthly pool)',
+          creditsDesc: 'Metered and monitored via a monthly USD credit pool',
+          monthlyCreditUsd: 'Monthly credit (USD)',
+          monthlyCreditUsdPlaceholder: 'e.g. 60',
+          monthlyCreditUsdInvalid: 'Monthly credit must be a positive number'
+        },
         sessionSecurityHint: 'The browser session is encrypted at rest and sent only to the fixed official settings URL.',
         configured: 'Configured',
         notConfigured: 'Not configured',
@@ -472,6 +483,7 @@ export default {
         sevenDay: '7 day',
         sevenDayShort: '7d',
         balance: 'Balance',
+        monthlyPoolShort: 'Pool',
         models: 'Models',
         status: 'Status',
         updatedAt: 'Updated',
@@ -479,6 +491,11 @@ export default {
         unauthorized: 'Session expired',
         failed: 'Refresh failed',
         windowWithReset: '{percent} used, resets {reset}',
+        eligibleReason: {
+          platform_not_eligible: 'Platform is not in the Ollama Cloud usage allowlist',
+          wrong_account_type: 'Only API key accounts support usage queries',
+          unsupported_base_url: 'base_url is not the official ollama.com host; usage is unavailable'
+        },
         loadFailed: 'Failed to load Ollama Cloud usage settings',
         sessionSaved: 'Ollama browser session saved',
         sessionSaveFailed: 'Failed to save Ollama browser session',
@@ -527,6 +544,8 @@ export default {
           applyToPeers: "Apply to other accounts at the same site",
           currentAccount: "Current account",
           boundUser: "Configured user {id}",
+          savedAuthorization: "Reuse saved authorization for this site",
+          chooseAuthorization: "Select a configured user, or enter new credentials below",
           preview: "Preview",
           save: "Verify and save",
           wallet: "Wallet balance: {amount}",
@@ -1118,6 +1137,9 @@ export default {
         codexCLIOnlyAppServer: 'Allow Codex app-server clients',
         codexCLIOnlyAppServerDesc:
           "Effective only when the switch above is on. When enabled, this account also allows third-party clients that embed the Codex engine over the app-server protocol (e.g. Claude Code's codex plugin); they still pass the global engine-fingerprint gate. OR-combined with the global app-server toggle.",
+        codexRequestCompression: 'Compress Codex requests (zstd)',
+        codexRequestCompressionDesc:
+          'Compresses HTTP request bodies sent to the ChatGPT Codex Responses endpoint with zstd, as the official Codex client does when signed in with ChatGPT. Greatly reduces upload traffic for long conversations. WebSocket traffic and /compact are not affected.',
         codexFingerprintMode: 'Codex fingerprint convergence',
         codexFingerprintModeDesc: 'When multiple users share the same OAuth account, converge device/session identifiers to account-level stable values to reduce upstream-visible device and session count. Off by default (client identifiers pass through as-is); opt in explicitly when needed. Some accounts reported quota shrinkage after enabling convergence, so choose based on your own measurements.',
         codexFingerprintOff: 'Off (passthrough, default)',
@@ -1275,9 +1297,11 @@ export default {
         account_changed: 'Account changed during discovery',
         unverified_catalog: 'No verified upstream catalog',
         unknown: 'Check the account before retrying',
-        draining: 'Waiting for previously submitted accounts.',
+        draining: 'The previous batch is still syncing. Wait for it to finish before starting another.',
         start: 'Batch sync upstream models',
-        hint: 'Save each selected account’s own upstream whitelist immediately using its saved connection. Valid aliases are kept; empty or unsupported catalogs keep the old whitelist. Stopping or closing stops queued accounts; submitted requests can still save. Other edits are saved separately.',
+        hint: 'Sync and save the whitelist for each selected account. You can close this window and let the sync continue on the Accounts page. There is no need to click Batch update.',
+        policyHint: 'Empty catalogs and unsupported accounts keep their existing whitelists. Requests already sent can still save after you stop the queue.',
+        summary: 'Upstream model sync finished. Saved: {saved}. Already up to date: {unchanged}. Failed: {failed}. Not started: {stopped}.',
         saved: 'Saved',
         failed: 'Failed',
         pending: 'Waiting',
@@ -1305,6 +1329,11 @@ export default {
       modelCount: '{count} models',
       poolMode: 'Pool Mode',
       poolModeHint: 'Enable when upstream is an account pool; errors won\'t mark local account status',
+      poolErrorGuard: {
+        title: 'Error-rate threshold', threshold_percent: 'Pause at (%)', window_minutes: 'Window (minutes)', min_samples: 'Minimum samples',
+        hint: 'Once enough samples reach the threshold, mark this account as error and stop new scheduling in every group. HTTP outcomes are shared across nodes on this site, including recognized stream errors; client cancellations and explicit request errors are excluded. In-flight requests continue and passthrough requests are never replayed. Clear the error to start a fresh window. Native WebSocket is excluded.',
+        invalid: 'Use 0.01–100 percent (up to two decimal places), 1–60 whole minutes, and 2–10000 minimum samples.'
+      },
       poolModeInfo:
         'When enabled, upstream 429/403/401 errors will auto-retry without marking the account as rate-limited or errored. Suitable for upstream pointing to another sub2api instance.',
       poolModeRetryCount: 'Same-Account Retries',
@@ -1448,6 +1477,10 @@ export default {
       grokSkipForbiddenPause: {
         title: 'Keep scheduling after unclassified Grok 403',
         hint: 'Off by default. When enabled, an unclassified inference 403 skips the default 30-minute account-wide pause and health penalty, with at most one alternate account per request. Explicit revocation, suspension, entitlement denial, content, billing/quota handling and admin rules remain in effect.'
+      },
+      grokSkipServerErrorPause: {
+        title: 'Keep scheduling after Grok upstream 5xx',
+        hint: 'Off by default. When enabled, a sporadic Grok upstream 5xx server error (for example "Internal error during token generation") skips the default 2-minute account-wide pause; the request still fails over to another account. Empty output, model capacity/overload, rate limits, billing/quota, credential errors and admin rules keep their existing handling.'
       },
       grokClientToolCache: {
         title: 'Client Tool Cache (May Change Automatic Tool Selection)',
@@ -1940,6 +1973,7 @@ export default {
                   }
                 },      // Gemini specific (platform-wide)
       gemini: {
+    upstreamProtocol: { title: 'Upstream protocol', hint: 'Keep the Gemini platform while translating requests and responses for your upstream. Bridged protocols do not support explicit caching, Google-hosted tools or generated media.', adaptiveHint: 'Enter only supported protocol URLs. Prefer the inbound protocol, then Chat Completions, Responses, Messages and Gemini. A blank URL disables that protocol. Bridged countTokens is a local estimate.' },
         helpButton: 'Help',
         helpDialog: {
           title: 'Gemini Usage Guide',
@@ -2413,6 +2447,8 @@ export default {
       copyLink: 'Copy Link',
       linkCopied: 'Link Copied',
       needsReauth: 'Re-auth Required',
+      accessTokenExpired: 'Access Token Expired',
+      usageAuthenticationFailed: 'Quota Authentication Failed',
       rateLimited: 'Rate Limited',
       usageError: 'Fetch Error'
     },

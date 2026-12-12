@@ -16,6 +16,7 @@ import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
 import { resolveRouteDocumentTitle } from './title'
+import { isLegacyRedeemNavigation, redirectLegacyRedeem } from './legacyRedeemRedirect'
 
 /**
  * Route definitions with lazy loading
@@ -246,6 +247,10 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/user/ConnectHubView.vue'),
     meta: { requiresAuth: true, requiresAdmin: false, title: 'Connection Hub', titleKey: 'connectHub.title' }
   },
+  {path:'/my-sites',name:'SubsiteConsole',component:()=>import('@/views/user/SubsiteConsoleView.vue'),meta:{requiresAuth:true,title:'Subsites',titleKey:'companySites.title'}},
+  {path:'/teams',name:'Teams',component:()=>import('@/views/user/TeamsView.vue'),meta:{requiresAuth:true,title:'Teams',titleKey:'teams.title'}},
+  {path:'/teams/invite/:token',name:'TeamInviteAccept',component:()=>import('@/views/user/TeamInviteAcceptView.vue'),meta:{requiresAuth:true,title:'Team invitation'}},
+  {path:'/teams/:id',name:'TeamWorkspace',component:()=>import('@/views/user/TeamWorkspaceView.vue'),meta:{requiresAuth:true,title:'Team'}},
   {
     path: '/keys',
     name: 'Keys',
@@ -272,6 +277,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/video-tasks',
+    name: 'VideoTasks',
+    component: () => import('@/views/user/VideoTasksView.vue'),
+    meta: { requiresAuth: true, title: 'Video tasks', titleKey: 'videoTasks.title', descriptionKey: 'videoTasks.description' }
+  },
+  {
     path: '/usage',
     name: 'Usage',
     component: () => import('@/views/user/UsageEntryView.vue'),
@@ -291,15 +302,8 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/redeem',
-    name: 'Redeem',
-    component: () => import('@/views/user/RedeemView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: false,
-      title: 'Redeem Code',
-      titleKey: 'redeem.title',
-      descriptionKey: 'redeem.description'
-    }
+    name: 'LegacyRedeemRedirect',
+    redirect: redirectLegacyRedeem,
   },
   {
     path: '/lottery',
@@ -436,6 +440,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/payment/binance',
+    name: 'BinancePayment',
+    component: () => import('@/views/user/BinancePaymentView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, requiresPayment: true, title: 'Binance UID', titleKey: 'payment.binancePay.title' }
+  },
+  {
+    path: '/payment/okx',
+    name: 'OKXPayment',
+    component: () => import('@/views/user/OKXPaymentView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, requiresPayment: true, title: 'OKX UID', titleKey: 'payment.okxPay.title' }
+  },
+  {
     path: '/payment/qrcode',
     name: 'PaymentQRCode',
     component: () => import('@/views/user/PaymentQRCodeView.vue'),
@@ -519,6 +535,7 @@ const routes: RouteRecordRaw[] = [
   },
 
   // ==================== Admin Routes ====================
+  { path: '/admin/load-balancer', name: 'AdminLoadBalancer', component: () => import('@/views/admin/LoadBalancerView.vue'), meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'loadBalancer.title', descriptionKey: 'loadBalancer.description' } },
   {
     path: '/admin',
     redirect: '/admin/dashboard'
@@ -576,6 +593,12 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'admin.users.title',
       descriptionKey: 'admin.users.description'
     }
+  },
+  {
+    path: '/admin/media-generation',
+    name: 'AdminMediaGeneration',
+    component: () => import('@/views/admin/MediaGenerationView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'mediaGeneration.title', descriptionKey: 'mediaGeneration.description' }
   },
   {
     path: '/admin/groups',
@@ -783,6 +806,7 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.promo.description'
     }
   },
+  {path:'/admin/collaboration',name:'Collaboration',component:()=>import('@/views/admin/CollaborationView.vue'),meta:{requiresAuth:true,requiresAdmin:true,title:'Teams and subsites',titleKey:'companySites.adminTitle'}},
   {
     path: '/admin/settings',
     name: 'AdminSettings',
@@ -860,6 +884,12 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/admin/affiliates',
     redirect: '/admin/affiliates/invites'
+  },
+  {
+    path: '/admin/affiliates/agents',
+    name: 'AdminAgentReseller',
+    component: () => import('@/views/admin/affiliates/AdminAgentResellerView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Agent Reseller', titleKey: 'nav.agentReseller' }
   },
   {
     path: '/admin/affiliates/invites',
@@ -1220,11 +1250,10 @@ router.beforeEach(async (to, _from, next) => {
     const restrictedPaths = [
       '/admin/subscriptions',
       '/admin/redeem',
-      '/subscriptions',
-      '/redeem'
+      '/subscriptions'
     ]
 
-    if (restrictedPaths.some((path) => to.path.startsWith(path))) {
+    if (restrictedPaths.some((path) => to.path.startsWith(path)) || isLegacyRedeemNavigation(to)) {
       // 简易模式下访问受限页面,重定向到仪表板
       next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
       return

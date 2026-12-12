@@ -1,3 +1,8 @@
+import subsiteAdmin from './subsiteAdmin'
+import companySites from './companySites'
+import teams from './teams'
+import loadBalancer from './loadBalancer'
+import videoTasks from './videoTasks'
 import connectHub from './connectHub'
 import billing from './billing'
 import imageUsage from './imageUsage'
@@ -12,6 +17,7 @@ import accountTestTiming from './accountTestTiming'
 import openaiAuth from './openaiAuth'
 import upstreamEntities from './upstreamEntities'
 import channelConfig from './channelConfig'
+import mediaGeneration from './mediaGeneration'
 import profitOps from './profitOps'
 import upstreamOps from './upstreamOps'
 import channelOps from './channelOps'
@@ -54,6 +60,10 @@ import autoConfig from './autoConfig'
 import errorInsights from './errorInsights'
 
 export default {
+ subsiteAdmin,companySites,
+ teams,
+  loadBalancer,
+  videoTasks,
   connectHub,
   billing,
   errorInsights,
@@ -79,6 +89,7 @@ export default {
   channelOps,
   upstreamOps,
   channelConfig,
+  mediaGeneration,
   profitOps,
   controlledExperiments,
   accountOps,

@@ -812,6 +812,12 @@ func matchModelsDevProviderByKnownHost(registry map[string]modelsDevProvider, ac
 		providerID = "openai"
 	case "opencode.ai":
 		providerID = "opencode-go"
+	case "ollama.com", "www.ollama.com":
+		// 实测 models.dev registry（api.json）：provider ID 是 `ollama-cloud`
+		// （不是 "ollama"），且其 api 字段为 https://ollama.com/v1 —— 常规
+		// base 走上方 API-URL 匹配即可命中；本 case 兜底 registry 形态漂移
+		// （api 字段缺失/变更）或非常规路径形式，避免官方 host 静默丢元数据。
+		providerID = "ollama-cloud"
 	default:
 		return modelsDevProvider{}, false
 	}
@@ -1092,6 +1098,27 @@ func listVertexGeminiPublisherModels(location string, fetchPage func(page int, l
 }
 
 func (s *AccountTestService) buildUpstreamModelsRequest(ctx context.Context, account *Account) (*http.Request, error) {
+	if account.UsesGeminiUpstreamBridge() {
+		if err := ValidateGeminiUpstreamProtocol(account.Platform, account.Type, account.Credentials); err != nil {
+			return nil, err
+		}
+		protocol := account.resolveGeminiUpstreamProtocol(APIProtocolGemini)
+		view := *account
+		view.Credentials = make(map[string]any, len(account.Credentials))
+		for key, value := range account.Credentials {
+			view.Credentials[key] = value
+		}
+		view.Credentials["api_protocol"] = protocol
+		view.Credentials["base_url"] = account.geminiProtocolBaseURL(protocol)
+		if protocol == APIProtocolGemini {
+			return s.buildGeminiUpstreamModelsRequest(ctx, &view)
+		}
+		if protocol == APIProtocolAnthropic {
+			return s.buildAnthropicUpstreamModelsRequest(ctx, &view)
+		}
+		return s.buildOpenAIUpstreamModelsRequest(ctx, &view)
+	}
+
 	switch {
 	case account.IsGateway() || account.Platform == PlatformGateway:
 		return s.buildGatewayUpstreamModelsRequest(ctx, account)
@@ -1330,7 +1357,37 @@ func (s *AccountTestService) buildOpenAIUpstreamModelsRequest(ctx context.Contex
 	if account.IsOpenAIOAuth() {
 		return s.buildOpenAIOAuthUpstreamModelsRequest(ctx, account)
 	}
-	return buildOpenAIAPIKeyModelsRequest(ctx, account, s.validateUpstreamBaseURL)
+	// Codex content negotiation is specific to OpenAI API-key providers. Other
+	// OpenAI-compatible platforms reuse this builder for ordinary /v1/models
+	// discovery and must not receive Codex-only query parameters or headers.
+	if account.Platform != PlatformOpenAI || isOpenCodeZenBaseURL(account.GetOpenAIFormatBaseURL()) {
+		return buildOpenAIAPIKeyModelsRequest(ctx, account, s.validateUpstreamBaseURL)
+	}
+	return buildOpenAIAPIKeyCodexModelsRequest(ctx, account, s.validateUpstreamBaseURL)
+}
+
+func isOpenCodeZenBaseURL(raw string) bool {
+	return modelRegistryHostname(raw) == "opencode.ai"
+}
+
+// buildOpenAIAPIKeyCodexModelsRequest is used by administrator model sync.
+// OpenAI-compatible providers may expose a richer Codex manifest when the
+// caller negotiates the Codex representation; keep this separate from the
+// ordinary /v1/models request used by OpenAI list compatibility endpoints.
+func buildOpenAIAPIKeyCodexModelsRequest(ctx context.Context, account *Account, validateBaseURL func(string) (string, error)) (*http.Request, error) {
+	req, err := buildOpenAIAPIKeyModelsRequest(ctx, account, validateBaseURL)
+	if err != nil {
+		return nil, err
+	}
+	query := req.URL.Query()
+	query.Set("client_version", CodexCanonicalClientVersion())
+	query.Set("format", "codex")
+	req.URL.RawQuery = query.Encode()
+	identity := resolveCodexOutboundIdentity("")
+	req.Header.Set("Originator", identity.originator)
+	req.Header.Set("User-Agent", identity.userAgent)
+	req.Header.Set("Version", identity.version)
+	return req, nil
 }
 
 // buildOpenAIAPIKeyModelsRequest is shared by admin discovery and public model
@@ -1350,6 +1407,9 @@ func buildOpenAIAPIKeyModelsRequest(ctx context.Context, account *Account, valid
 	// 列表同步需使用 OpenAI 格式 base（供应商 × 模式默认）。
 	baseURL := account.GetOpenAIFormatBaseURL()
 	if strings.TrimSpace(baseURL) == "" {
+		if account.IsMultiProtocolAPIKey() {
+			return nil, newUpstreamModelSyncConfigError("No OpenAI base URL is configured for this account", nil)
+		}
 		baseURL = "https://api.openai.com"
 	}
 	normalizedBaseURL, err := validateBaseURL(baseURL)
