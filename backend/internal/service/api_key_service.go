@@ -543,12 +543,12 @@ func (s *APIKeyService) incrementAPIKeyErrorCount(ctx context.Context, userID in
 // 对于标准类型分组：使用原有的 AllowedGroups 和 IsExclusive 逻辑
 func (s *APIKeyService) canUserBindGroup(ctx context.Context, user *User, group *Group) bool {
 	if user.SubsiteID != nil {
-		groups, err := s.subsiteGroupsForUser(ctx, user)
+		_, groups, err := s.subsiteGroupsForUser(ctx, user)
 		if err != nil {
 			return false
 		}
-		_, ok := groups[group.ID]
-		return ok && !group.IsSubscriptionType() && user.CanBindGroup(group.ID, group.IsExclusive)
+		offer, ok := groups[group.ID]
+		return ok && !group.IsSubscriptionType() && user.CanBindGroup(group.ID, group.IsExclusive && !offer.SelfOperated)
 	}
 	// 订阅类型分组：需要有效订阅
 	if group.IsSubscriptionType() {
@@ -1353,7 +1353,7 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 	if err != nil {
 		return nil, fmt.Errorf("get user: %w", err)
 	}
-	siteGroups, err := s.subsiteGroupsForUser(ctx, user)
+	site, siteGroups, err := s.subsiteGroupsForUser(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -1380,7 +1380,12 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 	availableGroups := make([]Group, 0)
 	for _, group := range allGroups {
 		if siteGroups != nil {
-			if _, ok := siteGroups[group.ID]; !ok || group.IsSubscriptionType() {
+			offer, ok := siteGroups[group.ID]
+			if !ok || group.IsSubscriptionType() {
+				continue
+			}
+			if offer.SelfOperated && user.CanBindGroup(group.ID, false) {
+				availableGroups = append(availableGroups, group)
 				continue
 			}
 		}
@@ -1389,6 +1394,18 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 		}
 	}
 
+	// Apply the subsite's public price and alias only to the groups the user can bind.
+	if site != nil {
+		for i := range availableGroups {
+			group := &availableGroups[i]
+			offer := siteGroups[group.ID]
+			group.Name, group.I18n = offer.displayName(group.Name, group.I18n)
+			_, group.RateMultiplier, _, err = ResolveSubsiteRates(ctx, site, offer, 0, nil)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
 	return availableGroups, nil
 }
 
@@ -1420,7 +1437,7 @@ func (s *APIKeyService) GetUserGroupVisibility(ctx context.Context, userID int64
 	if err != nil {
 		return nil, false, fmt.Errorf("get user: %w", err)
 	}
-	siteGroups, err := s.subsiteGroupsForUser(ctx, user)
+	_, siteGroups, err := s.subsiteGroupsForUser(ctx, user)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1431,7 +1448,7 @@ func (s *APIKeyService) GetUserGroupVisibility(ctx context.Context, userID int64
 			if err != nil {
 				return nil, false, err
 			}
-			if !group.IsSubscriptionType() && user.CanBindGroup(id, group.IsExclusive) {
+			if !group.IsSubscriptionType() && user.CanBindGroup(id, group.IsExclusive && !siteGroups[id].SelfOperated) {
 				allowed[id] = struct{}{}
 			}
 		}
@@ -1454,16 +1471,16 @@ func (s *APIKeyService) GetUserGroupVisibility(ctx context.Context, userID int64
 // GetUserGroupRates 获取用户的专属分组倍率配置
 // 返回 map[groupID]rateMultiplier
 func (s *APIKeyService) GetUserGroupRates(ctx context.Context, userID int64) (map[int64]float64, error) {
+	agentRates, absolute, err := s.sellingRates(ctx, userID)
+	if err != nil || absolute {
+		return agentRates, err
+	}
 	if s.userGroupRateRepo == nil {
 		return nil, nil
 	}
 	rates, err := s.userGroupRateRepo.GetByUserID(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("get user group rates: %w", err)
-	}
-	agentRates, err := s.GetAgentSellingMultipliers(ctx, userID)
-	if err != nil {
-		return nil, err
 	}
 	if len(agentRates) > 0 && rates == nil {
 		rates = map[int64]float64{}
