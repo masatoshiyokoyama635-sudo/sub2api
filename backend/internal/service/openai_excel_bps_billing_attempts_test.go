@@ -76,7 +76,7 @@ func TestExcelBPSRepairBillingCacheAndTierPolicy(t *testing.T) {
 					input = 130000
 				}
 				one := UsageTokens{InputTokens: input, OutputTokens: 1000, CacheReadTokens: 10000, CacheCreationTokens: cacheCreation}
-				expected, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), apiKey, "gpt-5.4-2026-03-05", 1.3, time.Time{}, one, tier, "", &gate, false)
+				expected, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), apiKey, "gpt-5.4-2026-03-05", 1.3, time.Time{}, one, 0, false, tier, "", &gate, false)
 				require.NoError(t, err)
 				total := UsageTokens{InputTokens: input * 2, OutputTokens: 2000, CacheReadTokens: 20000, CacheCreationTokens: cacheCreation * 2}
 				cost, err := svc.calculateOpenAIRecordUsageCost(context.Background(), result, apiKey, []string{"gpt-5.4-2026-03-05"}, 1.3, 1, 1, 1, total, tier, &gate, false, time.Time{})
@@ -100,7 +100,7 @@ func TestExcelBPSRepairBillingLeavesNonBPSUnchanged(t *testing.T) {
 	gate := true
 	tokens := UsageTokens{InputTokens: 280000, OutputTokens: 2000}
 	result := &OpenAIForwardResult{UpstreamEndpoint: "/responses", BasispointsUsageAttempts: []OpenAIUsage{{InputTokens: 140000, OutputTokens: 1000}, {InputTokens: 140000, OutputTokens: 1000}}}
-	want, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), apiKey, "gpt-5.4-2026-03-05", 1, time.Time{}, tokens, "", "", &gate, false)
+	want, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), apiKey, "gpt-5.4-2026-03-05", 1, time.Time{}, tokens, 0, false, "", "", &gate, false)
 	require.NoError(t, err)
 	cost, err := svc.calculateOpenAIRecordUsageCost(context.Background(), result, apiKey, []string{"gpt-5.4-2026-03-05"}, 1, 1, 1, 1, tokens, "", &gate, false, time.Time{})
 	require.NoError(t, err)
